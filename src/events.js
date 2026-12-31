@@ -1,4 +1,4 @@
-import { AuditLogEvent, MessageFlags } from 'discord.js';
+import { AuditLogEvent, Collection, MessageFlags } from 'discord.js';
 import { getGuildSettings, getImmuneSet, hitWindow, supabase } from './db.js';
 import { getMemberLevel } from './perms.js';
 import { commands, quarantineMember } from './commands.js';
