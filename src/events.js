@@ -75,94 +75,98 @@ export function registerEvents(client) {
     }
   });
 
-  // Slash command parser
-  client.on('interactionCreate', async (interaction) => {
-    if (!interaction.isChatInputCommand() || !interaction.guild) return;
+ // Slash command parser
+client.on('interactionCreate', async (interaction) => {
+  if (!interaction.isChatInputCommand() || !interaction.guild) return;
 
-    const cmd = commands.get(interaction.commandName);
-    if (!cmd) {
-      return interaction.reply({ content: 'Command not found.', ephemeral: true });
+  await interaction.deferReply();
+
+  const cmd = commands.get(interaction.commandName);
+  if (!cmd) {
+    return interaction.editReply({ content: 'Command not found.' });
+  }
+
+  try {
+    const settings = await getGuildSettings(interaction.guild.id);
+    const level = await getMemberLevel(interaction.member);
+
+    if (level < cmd.level) {
+      return interaction.editReply({
+        content: `Missing permission level. Required: **Level ${cmd.level}**, yours: **Level ${level}**.`,
+      });
     }
 
-    try {
-      const settings = await getGuildSettings(interaction.guild.id);
-      const level = await getMemberLevel(interaction.member);
+    const user = interaction.options.getUser('user');
+    const member = interaction.options.getMember('user');
+    const role = interaction.options.getRole('role');
+    const channel = interaction.options.getChannel('channel');
 
-      if (level < cmd.level) {
-        return interaction.reply({
-          content: `Missing permission level. Required: **Level ${cmd.level}**, yours: **Level ${level}**.`,
-          ephemeral: true,
-        });
-      }
+    const rawArgs = [
+      interaction.options.getString('action'),
+      interaction.options.getString('mode'),
+      interaction.options.getString('state'),
+      interaction.options.getString('type'),
+      interaction.options.getString('symbol'),
+      interaction.options.getString('duration'),
+      interaction.options.getString('user_id'),
+      interaction.options.getString('id'),
+      interaction.options.getString('key'),
+      interaction.options.getString('punishment'),
+      interaction.options.getString('decision'),
+      interaction.options.getString('category'),
+      interaction.options.getInteger('count'),
+      interaction.options.getInteger('amount'),
+      interaction.options.getInteger('days'),
+      interaction.options.getInteger('joins'),
+      interaction.options.getInteger('seconds'),
+      interaction.options.getInteger('level'),
+      interaction.options.getInteger('limit'),
+      interaction.options.getInteger('case_id'),
+      interaction.options.getString('text'),
+      interaction.options.getString('reason'),
+    ];
 
-      const user = interaction.options.getUser('user');
-      const member = interaction.options.getMember('user');
-      const role = interaction.options.getRole('role');
-      const channel = interaction.options.getChannel('channel');
+    const args = rawArgs
+      .filter((v) => v !== null && v !== undefined)
+      .flatMap((v) => String(v).trim().split(/\s+/));
 
-      const rawArgs = [
-        interaction.options.getString('action'),
-        interaction.options.getString('mode'),
-        interaction.options.getString('state'),
-        interaction.options.getString('type'),
-        interaction.options.getString('symbol'),
-        interaction.options.getString('duration'),
-        interaction.options.getString('user_id'),
-        interaction.options.getString('id'),
-        interaction.options.getString('key'),
-        interaction.options.getString('punishment'),
-        interaction.options.getString('decision'),
-        interaction.options.getString('category'),
-        interaction.options.getInteger('count'),
-        interaction.options.getInteger('amount'),
-        interaction.options.getInteger('days'),
-        interaction.options.getInteger('joins'),
-        interaction.options.getInteger('seconds'),
-        interaction.options.getInteger('level'),
-        interaction.options.getInteger('limit'),
-        interaction.options.getInteger('case_id'),
-        interaction.options.getString('text'),
-        interaction.options.getString('reason'),
-      ];
+    const message = {
+      guild: interaction.guild,
+      guildId: interaction.guildId,
+      channel: interaction.channel,
+      channelId: interaction.channelId,
+      author: interaction.user,
+      member: interaction.member,
+      content: `/${interaction.commandName} ${args.join(' ')}`.trim(),
+      mentions: {
+        users: new Map(user ? [[user.id, user]] : []),
+        members: new Map(member ? [[member.id, member]] : []),
+        roles: new Map(role ? [[role.id, role]] : []),
+        channels: new Map(channel ? [[channel.id, channel]] : []),
+      },
+      reply: async (payload) => {
+        const data = typeof payload === 'string' ? { content: payload } : payload;
+        if (interaction.deferred && !interaction.replied) {
+          return interaction.editReply(data);
+        }
+        return interaction.followUp(data);
+      },
+    };
 
-      const args = rawArgs
-        .filter((v) => v !== null && v !== undefined)
-        .flatMap((v) => String(v).trim().split(/\s+/));
-
-      const message = {
-        guild: interaction.guild,
-        guildId: interaction.guildId,
-        channel: interaction.channel,
-        channelId: interaction.channelId,
-        author: interaction.user,
-        member: interaction.member,
-        content: `/${interaction.commandName} ${args.join(' ')}`.trim(),
-        mentions: {
-          users: new Map(user ? [[user.id, user]] : []),
-          members: new Map(member ? [[member.id, member]] : []),
-          roles: new Map(role ? [[role.id, role]] : []),
-          channels: new Map(channel ? [[channel.id, channel]] : []),
-        },
-        reply: async (payload) => {
-          const data = typeof payload === 'string' ? { content: payload } : payload;
-          if (interaction.replied || interaction.deferred) {
-            return interaction.followUp(data);
-          }
-          return interaction.reply(data);
-        },
-      };
-
-      await cmd.run({ client, message, args, settings, level });
-    } catch (err) {
-      console.error(`[SLASH ERROR] ${interaction.commandName}:`, err);
-      const data = { content: `Error: ${err.message || 'Command failed.'}`, ephemeral: true };
-      if (interaction.replied || interaction.deferred) {
-        await interaction.followUp(data).catch(() => {});
-      } else {
-        await interaction.reply(data).catch(() => {});
-      }
+    await cmd.run({ client, message, args, settings, level });
+  } catch (err) {
+    console.error(`[SLASH ERROR] ${interaction.commandName}:`, err);
+    const data = {
+      content: `Error: ${err.message || 'Command failed.'}`,
+      flags: MessageFlags.Ephemeral,
+    };
+    if (interaction.deferred && !interaction.replied) {
+      await interaction.editReply(data).catch(() => {});
+    } else {
+      await interaction.followUp(data).catch(() => {});
     }
-  });
+  }
+});
 
   // Anti-Raid & Anti-Alt on join
   client.on('guildMemberAdd', async (member) => {
