@@ -4,6 +4,20 @@ import { getMemberLevel } from './perms.js';
 import { commands, quarantineMember } from './commands.js';
 import { sendLog } from './logger.js';
 
+const EPHEMERAL_COMMANDS = new Set(['health', 'perms']);
+
+function isPrivateReply(commandName, payload) {
+  if (EPHEMERAL_COMMANDS.has(commandName)) return true;
+  const text = typeof payload === 'string' ? payload : payload?.content;
+  if (typeof text !== 'string') return false;
+  return (
+    text.startsWith('Error:') ||
+    text.startsWith('Usage:') ||
+    text.startsWith('Missing permission level') ||
+    text === 'Command not found.'
+  );
+}
+
 async function handleAntiNukeEvent(guild, auditType, key) {
   const settings = await getGuildSettings(guild.id);
   if (!settings.antinuke_enabled) return;
@@ -79,11 +93,15 @@ export function registerEvents(client) {
   client.on('interactionCreate', async (interaction) => {
     if (!interaction.isChatInputCommand() || !interaction.guild) return;
 
-    await interaction.deferReply();
+    const isDefaultEphemeral = EPHEMERAL_COMMANDS.has(interaction.commandName);
+    await interaction.deferReply(isDefaultEphemeral ? { flags: MessageFlags.Ephemeral } : undefined);
 
     const cmd = commands.get(interaction.commandName);
     if (!cmd) {
-      return interaction.editReply({ content: 'Command not found.' });
+      const data = { content: 'Command not found.' };
+      return isDefaultEphemeral
+        ? interaction.editReply(data)
+        : interaction.followUp({ ...data, flags: MessageFlags.Ephemeral });
     }
 
     try {
@@ -91,9 +109,12 @@ export function registerEvents(client) {
       const level = await getMemberLevel(interaction.member);
 
       if (level < cmd.level) {
-        return interaction.editReply({
+        const data = {
           content: `Missing permission level. Required: **Level ${cmd.level}**, yours: **Level ${level}**.`,
-        });
+        };
+        return isDefaultEphemeral
+          ? interaction.editReply(data)
+          : interaction.followUp({ ...data, flags: MessageFlags.Ephemeral });
       }
 
       const user = interaction.options.getUser('user');
@@ -145,7 +166,16 @@ export function registerEvents(client) {
           channels: new Collection(channel ? [[channel.id, channel]] : []),
         },
         reply: async (payload) => {
-          const data = typeof payload === 'string' ? { content: payload } : payload;
+          const data = typeof payload === 'string' ? { content: payload } : { ...payload };
+          const wantPrivate = isPrivateReply(interaction.commandName, data);
+
+          if (wantPrivate && !isDefaultEphemeral) {
+            return interaction.followUp({
+              ...data,
+              flags: ((data.flags ?? 0) | MessageFlags.Ephemeral),
+            });
+          }
+
           if (interaction.deferred && !interaction.replied) {
             return interaction.editReply(data);
           }
@@ -156,14 +186,11 @@ export function registerEvents(client) {
       await cmd.run({ client, message, args, settings, level });
     } catch (err) {
       console.error(`[SLASH ERROR] ${interaction.commandName}:`, err);
-      const data = {
-        content: `Error: ${err.message || 'Command failed.'}`,
-        flags: MessageFlags.Ephemeral,
-      };
-      if (interaction.deferred && !interaction.replied) {
+      const data = { content: `Error: ${err.message || 'Command failed.'}` };
+      if (isDefaultEphemeral && interaction.deferred && !interaction.replied) {
         await interaction.editReply(data).catch(() => {});
       } else {
-        await interaction.followUp(data).catch(() => {});
+        await interaction.followUp({ ...data, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
     }
   });
