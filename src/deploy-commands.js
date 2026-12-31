@@ -1,5 +1,5 @@
 import { REST, Routes } from 'discord.js';
-import { SLASH_COMMANDS } from './src/slash-definitions.js';
+import { SLASH_COMMANDS } from './slash-definitions.js';
 
 const token = process.env.DISCORD_TOKEN;
 const clientId = process.env.DISCORD_CLIENT_ID;
