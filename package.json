@@ -1,0 +1,14 @@
+{
+  "name": "society-security-bot",
+  "version": "1.0.0",
+  "description": "Society (.gg Society) Discord Security Bot — Prefix + Unified Permission Tiers + Supabase",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.0",
+    "discord.js": "^14.28.0"
+  }
+}
