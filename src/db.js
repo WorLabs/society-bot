@@ -1,5 +1,5 @@
-const { createClient } = require('@supabase/supabase-js');
-const WebSocket = require('ws');
+import { createClient } from '@supabase/supabase-js';
+import WebSocket from 'ws';
 
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseKey =
@@ -15,13 +15,42 @@ if (!supabaseKey) {
   );
 }
 
-const supabase = createClient(supabaseUrl, supabaseKey, {
+export const supabase = createClient(supabaseUrl, supabaseKey, {
   realtime: {
     transport: WebSocket,
   },
 });
 
-module.exports = {
-  supabase,
-  db: supabase,
-};
+export const db = supabase;
+
+export async function getGuildSettings(guildId) {
+  const { data, error } = await supabase
+    .from('guild_settings')
+    .select('*')
+    .eq('guild_id', guildId)
+    .maybeSingle();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function upsertGuildSettings(guildId, patch) {
+  const { data, error } = await supabase
+    .from('guild_settings')
+    .upsert({ guild_id: guildId, ...patch }, { onConflict: 'guild_id' })
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+export async function getRolePerms(guildId) {
+  const { data, error } = await supabase
+    .from('role_permissions')
+    .select('*')
+    .eq('guild_id', guildId);
+
+  if (error) throw error;
+  return data ?? [];
+}
