@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Society Discord security bot backed by Supabase",
   "main": "index.js",
+  "type": "module",
   "scripts": {
     "start": "node index.js"
   },
