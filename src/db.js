@@ -40,29 +40,19 @@ const DEFAULT_SETTINGS = {
   antialt_action: 'quarantine',
 };
 
-// Sliding-window rate tracker used by anti-nuke and anti-raid
-const windows = new Map();
+// In-memory caches to cut Supabase latency on every command
+const CACHE_TTL_MS = 60_000; // 60 seconds
+const settingsCache = new Map();
+const rolePermsCache = new Map();
+const immuneCache = new Map();
 
-export function hitWindow(guildId, key, windowMs) {
-  const now = Date.now();
-  const mapKey = `${guildId}:${key}`;
-  const cutoff = now - Math.max(1000, Number(windowMs) || 60_000);
-  const timestamps = (windows.get(mapKey) || []).filter((ts) => ts > cutoff);
-  timestamps.push(now);
-  windows.set(mapKey, timestamps);
-  return timestamps.length;
+export function invalidateGuildCache(guildId) {
+  settingsCache.delete(guildId);
+  rolePermsCache.delete(guildId);
+  immuneCache.delete(guildId);
 }
 
-// guild_settings
-export async function getGuildSettings(guildId) {
-  const { data, error } = await supabase
-    .from('guild_settings')
-    .select('*')
-    .eq('guild_id', guildId)
-    .maybeSingle();
-
-  if (error) throw error;
-
+function formatSettings(data) {
   return {
     ...DEFAULT_SETTINGS,
     ...(data || {}),
@@ -78,6 +68,37 @@ export async function getGuildSettings(guildId) {
   };
 }
 
+// Sliding-window rate tracker used by anti-nuke and anti-raid
+const windows = new Map();
+
+export function hitWindow(guildId, key, windowMs) {
+  const now = Date.now();
+  const mapKey = `${guildId}:${key}`;
+  const cutoff = now - Math.max(1000, Number(windowMs) || 60_000);
+  const timestamps = (windows.get(mapKey) || []).filter((ts) => ts > cutoff);
+  timestamps.push(now);
+  windows.set(mapKey, timestamps);
+  return timestamps.length;
+}
+
+// guild_settings
+export async function getGuildSettings(guildId) {
+  const cached = settingsCache.get(guildId);
+  if (cached && cached.expires > Date.now()) return cached.data;
+
+  const { data, error } = await supabase
+    .from('guild_settings')
+    .select('*')
+    .eq('guild_id', guildId)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  const formatted = formatSettings(data);
+  settingsCache.set(guildId, { data: formatted, expires: Date.now() + CACHE_TTL_MS });
+  return formatted;
+}
+
 export async function saveGuildSettings(guildId, patch = {}) {
   const { data, error } = await supabase
     .from('guild_settings')
@@ -86,6 +107,11 @@ export async function saveGuildSettings(guildId, patch = {}) {
     .single();
 
   if (error) throw error;
+
+  settingsCache.set(guildId, {
+    data: formatSettings(data),
+    expires: Date.now() + CACHE_TTL_MS,
+  });
   return data;
 }
 
@@ -93,6 +119,9 @@ export const upsertGuildSettings = saveGuildSettings;
 
 // role_perms -> returns Map<roleId, level>
 export async function getRolePerms(guildId) {
+  const cached = rolePermsCache.get(guildId);
+  if (cached && cached.expires > Date.now()) return cached.data;
+
   const { data, error } = await supabase
     .from('role_perms')
     .select('*')
@@ -106,6 +135,8 @@ export async function getRolePerms(guildId) {
     const lvl = Number(row.level ?? row.tier ?? 0);
     if (roleId) map.set(String(roleId), lvl);
   }
+
+  rolePermsCache.set(guildId, { data: map, expires: Date.now() + CACHE_TTL_MS });
   return map;
 }
 
@@ -120,6 +151,13 @@ export async function setRolePerm(guildId, roleId, level) {
     .single();
 
   if (error) throw error;
+
+  const cached = rolePermsCache.get(guildId);
+  if (cached && cached.expires > Date.now()) {
+    cached.data.set(String(roleId), Number(level));
+  } else {
+    rolePermsCache.delete(guildId);
+  }
   return data;
 }
 
@@ -131,10 +169,20 @@ export async function removeRolePerm(guildId, roleId) {
     .eq('role_id', roleId);
 
   if (error) throw error;
+
+  const cached = rolePermsCache.get(guildId);
+  if (cached && cached.expires > Date.now()) {
+    cached.data.delete(String(roleId));
+  } else {
+    rolePermsCache.delete(guildId);
+  }
 }
 
 // immune_users -> returns Set<userId>
 export async function getImmuneSet(guildId) {
+  const cached = immuneCache.get(guildId);
+  if (cached && cached.expires > Date.now()) return cached.data;
+
   const { data, error } = await supabase
     .from('immune_users')
     .select('*')
@@ -147,6 +195,8 @@ export async function getImmuneSet(guildId) {
     const id = row.user_id ?? row.target_id;
     if (id) set.add(String(id));
   }
+
+  immuneCache.set(guildId, { data: set, expires: Date.now() + CACHE_TTL_MS });
   return set;
 }
 
@@ -161,6 +211,13 @@ export async function addImmune(guildId, userId, addedBy = null) {
     .single();
 
   if (error) throw error;
+
+  const cached = immuneCache.get(guildId);
+  if (cached && cached.expires > Date.now()) {
+    cached.data.add(String(userId));
+  } else {
+    immuneCache.delete(guildId);
+  }
   return data;
 }
 
@@ -172,12 +229,20 @@ export async function removeImmune(guildId, userId) {
     .eq('user_id', userId);
 
   if (error) throw error;
+
+  const cached = immuneCache.get(guildId);
+  if (cached && cached.expires > Date.now()) {
+    cached.data.delete(String(userId));
+  } else {
+    immuneCache.delete(guildId);
+  }
 }
 
 export default {
   supabase,
   db,
   hitWindow,
+  invalidateGuildCache,
   getGuildSettings,
   saveGuildSettings,
   upsertGuildSettings,
