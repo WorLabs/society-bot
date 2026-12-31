@@ -133,6 +133,17 @@ export async function listImmune(guildId) {
 
 export const getImmuneList = listImmune;
 
+export async function getImmuneSet(guildId) {
+  const rows = await listImmune(guildId);
+  const set = new Set();
+  for (const row of rows) {
+    if (row.user_id) set.add(String(row.user_id));
+    if (row.target_id) set.add(String(row.target_id));
+    if (row.role_id) set.add(String(row.role_id));
+  }
+  return set;
+}
+
 export async function isImmune(guildId, userId) {
   const row = await maybeSingleByGuild('immune_users', guildId, { user_id: userId });
   return Boolean(row);
@@ -309,6 +320,7 @@ export default {
   removeImmune,
   listImmune,
   getImmuneList,
+  getImmuneSet,
   isImmune,
   addAltAllowlist,
   removeAltAllowlist,
