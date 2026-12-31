@@ -139,11 +139,11 @@ client.on('interactionCreate', async (interaction) => {
       member: interaction.member,
       content: `/${interaction.commandName} ${args.join(' ')}`.trim(),
       mentions: {
-        users: new Map(user ? [[user.id, user]] : []),
-        members: new Map(member ? [[member.id, member]] : []),
-        roles: new Map(role ? [[role.id, role]] : []),
-        channels: new Map(channel ? [[channel.id, channel]] : []),
-      },
+               users: new Collection(user ? [[user.id, user]] : []),
+        members: new Collection(member ? [[member.id, member]] : []),
+        roles: new Collection(role ? [[role.id, role]] : []),
+        channels: new Collection(channel ? [[channel.id, channel]] : []),
+      };
       reply: async (payload) => {
         const data = typeof payload === 'string' ? { content: payload } : payload;
         if (interaction.deferred && !interaction.replied) {
